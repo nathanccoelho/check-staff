@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useCallback } from 'react'
 import * as faceapi from 'face-api.js'
 import { useFaceModels } from '../hooks/useFaceModels'
 
@@ -8,9 +8,8 @@ const POSES = [
   { chave: 'esquerda', label: 'Vire levemente para a esquerda' },
 ]
 
-// Heurística de pose: compara a posição horizontal do nariz em relação
-// ao centro da caixa do rosto. Isso obriga a pessoa a de fato virar o
-// rosto entre as 3 capturas (evita cadastro com foto parada / spoofing).
+const INTERVALO_TENTATIVA_MS = 600
+
 function detectarPose(deteccao) {
   const box = deteccao.detection.box
   const nariz = deteccao.landmarks.getNose()
@@ -66,11 +65,17 @@ function capturarFrame(video) {
  * onConcluir(descriptor, fotoFrenteBase64) é chamado quando as 3 poses
  * forem capturadas e confirmadas. O descriptor salvo é sempre o da pose
  * frontal (mesma regra do ClockinApp: a foto de perfil vem da frontal).
+ *
+ * Captura automática: a câmera fica validando sozinha (rosto, olhos,
+ * tamanho, centralização, iluminação, pose) e avança pra prévia assim
+ * que tudo bate — sem precisar clicar em nenhum botão de captura.
  */
 export default function CapturaFacial3Poses({ onConcluir, onCancelar }) {
   const videoRef = useRef(null)
   const streamRef = useRef(null)
   const capturasRef = useRef({})
+  const loopAtivoRef = useRef(false)
+  const analisandoRef = useRef(false)
   const { prontos, erro: erroModelos, carregar } = useFaceModels()
 
   const [passoAtual, setPassoAtual] = useState(0)
@@ -78,7 +83,6 @@ export default function CapturaFacial3Poses({ onConcluir, onCancelar }) {
   const [fotoPendente, setFotoPendente] = useState(null)
   const [descriptorPendente, setDescriptorPendente] = useState(null)
   const [mensagem, setMensagem] = useState('Carregando reconhecimento facial...')
-  const [processando, setProcessando] = useState(false)
 
   useEffect(() => {
     carregar()
@@ -87,7 +91,10 @@ export default function CapturaFacial3Poses({ onConcluir, onCancelar }) {
   useEffect(() => {
     if (!prontos) return
     abrirCamera()
-    return () => pararCamera()
+    return () => {
+      loopAtivoRef.current = false
+      pararCamera()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prontos])
 
@@ -100,6 +107,8 @@ export default function CapturaFacial3Poses({ onConcluir, onCancelar }) {
       streamRef.current = stream
       if (videoRef.current) videoRef.current.srcObject = stream
       setMensagem(POSES[0].label)
+      loopAtivoRef.current = true
+      loopValidacao()
     } catch (e) {
       setMensagem('Não foi possível acessar a câmera: ' + e.message)
     }
@@ -110,70 +119,77 @@ export default function CapturaFacial3Poses({ onConcluir, onCancelar }) {
     streamRef.current = null
   }
 
-  async function capturarPoseAtual() {
-    if (processando || !videoRef.current) return
-    setProcessando(true)
+  const loopValidacao = useCallback(async () => {
+    if (!loopAtivoRef.current || analisandoRef.current || !videoRef.current) return
 
-    const poseEsperada = POSES[passoAtual]
-    const video = videoRef.current
+    analisandoRef.current = true
+    await tentarValidar()
+    analisandoRef.current = false
 
-    try {
-      const deteccao = await faceapi
-        .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }))
-        .withFaceLandmarks()
-        .withFaceDescriptor()
-
-      if (!deteccao) {
-        setMensagem('Nenhum rosto detectado. Melhore a iluminação e tente de novo.')
-        return
-      }
-
-      if (!olhosAbertos(deteccao.landmarks)) {
-        setMensagem('Abra bem os olhos e tente de novo.')
-        return
-      }
-
-      const box = deteccao.detection.box
-      const larguraVideo = video.videoWidth
-      const alturaVideo = video.videoHeight
-
-      if (box.width < larguraVideo * 0.2) {
-        setMensagem('Aproxime o rosto da câmera.')
-        return
-      }
-
-      const centroX = box.x + box.width / 2
-      const centroY = box.y + box.height / 2
-
-      if (
-        centroX < larguraVideo * 0.3 ||
-        centroX > larguraVideo * 0.7 ||
-        centroY < alturaVideo * 0.3 ||
-        centroY > alturaVideo * 0.7
-      ) {
-        setMensagem('Centralize o rosto na tela.')
-        return
-      }
-
-      if (calcularBrilho(video) < 60) {
-        setMensagem('Ambiente escuro. Melhore a iluminação.')
-        return
-      }
-
-      const poseDetectada = detectarPose(deteccao)
-
-      if (poseDetectada !== poseEsperada.chave) {
-        setMensagem(`Pose incorreta — ${poseEsperada.label.toLowerCase()}.`)
-        return
-      }
-
-      // Passou em todas as validações: mostra prévia antes de confirmar
-      setDescriptorPendente(Array.from(deteccao.descriptor))
-      setFotoPendente(capturarFrame(video))
-      setFase('preview')
-    } finally {
-      setProcessando(false)
+    if (loopAtivoRef.current) {
+      setTimeout(loopValidacao, INTERVALO_TENTATIVA_MS)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [passoAtual])
+
+  async function tentarValidar() {
+    const video = videoRef.current
+    const poseEsperada = POSES[passoAtual]
+
+    const deteccao = await faceapi
+      .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }))
+      .withFaceLandmarks()
+      .withFaceDescriptor()
+
+    if (!deteccao) {
+      setMensagem('Posicione o rosto na câmera.')
+      return
+    }
+
+    if (!olhosAbertos(deteccao.landmarks)) {
+      setMensagem('Abra bem os olhos.')
+      return
+    }
+
+    const box = deteccao.detection.box
+    const larguraVideo = video.videoWidth
+    const alturaVideo = video.videoHeight
+
+    if (box.width < larguraVideo * 0.2) {
+      setMensagem('Aproxime o rosto da câmera.')
+      return
+    }
+
+    const centroX = box.x + box.width / 2
+    const centroY = box.y + box.height / 2
+
+    if (
+      centroX < larguraVideo * 0.3 ||
+      centroX > larguraVideo * 0.7 ||
+      centroY < alturaVideo * 0.3 ||
+      centroY > alturaVideo * 0.7
+    ) {
+      setMensagem('Centralize o rosto na tela.')
+      return
+    }
+
+    if (calcularBrilho(video) < 60) {
+      setMensagem('Ambiente escuro. Melhore a iluminação.')
+      return
+    }
+
+    const poseDetectada = detectarPose(deteccao)
+
+    if (poseDetectada !== poseEsperada.chave) {
+      setMensagem(`${poseEsperada.label} — mantenha a posição.`)
+      return
+    }
+
+    // Passou em todas as validações: captura automaticamente e mostra a prévia
+    loopAtivoRef.current = false
+    setDescriptorPendente(Array.from(deteccao.descriptor))
+    setFotoPendente(capturarFrame(video))
+    setFase('preview')
   }
 
   function repetirCaptura() {
@@ -181,6 +197,8 @@ export default function CapturaFacial3Poses({ onConcluir, onCancelar }) {
     setDescriptorPendente(null)
     setFase('camera')
     setMensagem(POSES[passoAtual].label)
+    loopAtivoRef.current = true
+    loopValidacao()
   }
 
   function confirmarCaptura() {
@@ -205,6 +223,14 @@ export default function CapturaFacial3Poses({ onConcluir, onCancelar }) {
     setPassoAtual(proximoPasso)
     setFase('camera')
     setMensagem(POSES[proximoPasso].label)
+    loopAtivoRef.current = true
+    loopValidacao()
+  }
+
+  function cancelar() {
+    loopAtivoRef.current = false
+    pararCamera()
+    onCancelar()
   }
 
   if (erroModelos) {
@@ -246,23 +272,13 @@ export default function CapturaFacial3Poses({ onConcluir, onCancelar }) {
         <>
           <p className="text-center font-semibold text-grafite-100 min-h-[3em] flex items-center">{mensagem}</p>
 
-          <div className="flex gap-3 w-full max-w-xs">
-            <button
-              type="button"
-              onClick={onCancelar}
-              className="flex-1 py-3 rounded-cracha bg-grafite-800 text-grafite-200 font-semibold"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={capturarPoseAtual}
-              disabled={!prontos || processando}
-              className="flex-1 py-3 rounded-cracha bg-ambar-500 text-grafite-950 font-bold disabled:opacity-50"
-            >
-              {processando ? 'Analisando...' : 'Capturar'}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={cancelar}
+            className="w-full max-w-xs py-3 rounded-cracha bg-grafite-800 text-grafite-200 font-semibold"
+          >
+            Cancelar
+          </button>
         </>
       ) : (
         <>

@@ -46,6 +46,12 @@ export function AuthProvider({ children }) {
     return supabase.auth.updateUser({ password: novaSenha })
   }
 
+  // Inicia a troca de e-mail — o Supabase manda um código de
+  // confirmação para o e-mail NOVO antes de trocar de verdade.
+  async function atualizarEmail(novoEmail) {
+    return supabase.auth.updateUser({ email: novoEmail })
+  }
+
   async function sair() {
     await supabase.auth.signOut()
   }
@@ -59,6 +65,7 @@ export function AuthProvider({ children }) {
     verificarCodigo,
     enviarCodigoRecuperacao,
     atualizarSenha,
+    atualizarEmail,
     sair,
   }
 

@@ -6,6 +6,7 @@ import { useOrganizacao } from '../context/OrganizacaoContext'
 import { useColaborador } from '../context/ColaboradorContext'
 import CapturaFacial3Poses from '../components/CapturaFacial3Poses'
 import CampoSenha from '../components/CampoSenha'
+import { cpfValido } from '../lib/cpf'
 
 export default function Cadastro() {
   const { orgSlug } = useParams()
@@ -14,10 +15,12 @@ export default function Cadastro() {
   const { organizacao, carregando: carregandoOrg, naoEncontrada } = useOrganizacao()
   const { recarregar } = useColaborador()
 
-  // Se já existe uma sessão ativa (a pessoa já é colaboradora em outra
-  // organização e está usando o mesmo login), pulamos login/código e só
-  // criamos o perfil de colaborador nesta organização.
-  const jaTemSessao = !!usuario
+  // Capturado uma única vez, no primeiro carregamento da página — não
+  // pode ser recalculado depois, senão, assim que o código é confirmado
+  // e a sessão passa a existir, o app erraria e trataria como se a
+  // pessoa já estivesse logada de outra organização (escondendo os
+  // campos de e-mail/senha se ela cancelar e quiser corrigir algo).
+  const [jaTemSessao] = useState(() => !!usuario)
 
   const [etapa, setEtapa] = useState('dados') // 'dados' | 'codigo' | 'facial' | 'concluido'
   const [nome, setNome] = useState('')
@@ -32,7 +35,7 @@ export default function Cadastro() {
 
   function validarDados() {
     if (!nome.trim()) return 'Preencha o nome completo.'
-    if (cpf.replace(/\D/g, '').length !== 11) return 'CPF precisa ter 11 números.'
+    if (!cpfValido(cpf)) return 'CPF inválido. Confira os números digitados.'
     if (!jaTemSessao) {
       if (!email.trim()) return 'Preencha um e-mail.'
       if (senha.length < 6) return 'A senha precisa ter pelo menos 6 caracteres.'
@@ -49,13 +52,33 @@ export default function Cadastro() {
       return
     }
     setErro('')
+    setEnviando(true)
+
+    const cpfNormalizado = cpf.replace(/\D/g, '')
+
+    const { data: cpfJaExiste, error: erroCheckCpf } = await supabase.rpc('verificar_cpf_cadastrado', {
+      org_id: organizacao.id,
+      cpf_input: cpfNormalizado,
+    })
+
+    if (erroCheckCpf) {
+      setEnviando(false)
+      setErro('Erro ao validar CPF: ' + erroCheckCpf.message)
+      return
+    }
+
+    if (cpfJaExiste) {
+      setEnviando(false)
+      setErro('Esse CPF já está cadastrado nesta organização.')
+      return
+    }
 
     if (jaTemSessao) {
+      setEnviando(false)
       setEtapa('facial')
       return
     }
 
-    setEnviando(true)
     const { error } = await cadastrarLogin(email, senha)
     setEnviando(false)
 
@@ -109,7 +132,12 @@ export default function Cadastro() {
     setEnviando(false)
 
     if (colabError) {
-      setErro('Erro ao salvar seus dados nesta organização: ' + colabError.message)
+      const duplicado = colabError.code === '23505'
+      setErro(
+        duplicado
+          ? 'Esse CPF já está cadastrado nesta organização.'
+          : 'Erro ao salvar seus dados nesta organização: ' + colabError.message
+      )
       return
     }
 
@@ -205,7 +233,7 @@ export default function Cadastro() {
         {etapa === 'codigo' && (
           <form onSubmit={handleConfirmarCodigo}>
             <p className="text-grafite-300 text-sm mb-4">
-              Mandamos um código de 6 dígitos para <span className="font-semibold">{email}</span>. Confira sua
+              Mandamos um código de confirmação para <span className="font-semibold">{email}</span>. Confira sua
               caixa de entrada (e o spam).
             </p>
 
@@ -213,9 +241,9 @@ export default function Cadastro() {
             <input
               value={codigo}
               onChange={(e) => setCodigo(e.target.value)}
-              className="w-full mb-4 px-4 py-3 rounded-cracha bg-grafite-800 border border-grafite-700 text-grafite-100 font-tabular text-center text-xl tracking-[0.3em]"
-              placeholder="000000"
-              maxLength={6}
+              className="w-full mb-4 px-4 py-3 rounded-cracha bg-grafite-800 border border-grafite-700 text-grafite-100 font-tabular text-center text-xl tracking-[0.2em]"
+              placeholder="00000000"
+              maxLength={12}
               inputMode="numeric"
               required
             />
@@ -228,6 +256,14 @@ export default function Cadastro() {
               className="w-full py-3 rounded-cracha bg-ambar-500 text-grafite-950 font-bold disabled:opacity-50"
             >
               {enviando ? 'Confirmando...' : 'Confirmar código'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => { setEtapa('dados'); setErro(''); setCodigo('') }}
+              className="w-full mt-3 text-sm text-grafite-400 hover:text-grafite-200"
+            >
+              ← Voltar e corrigir dados
             </button>
           </form>
         )}

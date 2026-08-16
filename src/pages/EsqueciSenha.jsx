@@ -113,16 +113,16 @@ export default function EsqueciSenha() {
         {etapa === 'codigo' && (
           <form onSubmit={handleRedefinir}>
             <p className="text-grafite-300 text-sm mb-4">
-              Mandamos um código de 6 dígitos para <span className="font-semibold">{email}</span>.
+              Mandamos um código de confirmação para <span className="font-semibold">{email}</span>.
             </p>
 
             <label className="block text-sm font-semibold text-grafite-200 mb-1">Código</label>
             <input
               value={codigo}
               onChange={(e) => setCodigo(e.target.value)}
-              className="w-full mb-4 px-4 py-3 rounded-cracha bg-grafite-800 border border-grafite-700 text-grafite-100 font-tabular text-center text-xl tracking-[0.3em]"
-              placeholder="000000"
-              maxLength={6}
+              className="w-full mb-4 px-4 py-3 rounded-cracha bg-grafite-800 border border-grafite-700 text-grafite-100 font-tabular text-center text-xl tracking-[0.2em]"
+              placeholder="00000000"
+              maxLength={12}
               inputMode="numeric"
               required
             />
@@ -151,6 +151,14 @@ export default function EsqueciSenha() {
               className="w-full py-3 rounded-cracha bg-ambar-500 text-grafite-950 font-bold disabled:opacity-50"
             >
               {enviando ? 'Salvando...' : 'Redefinir senha'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => { setEtapa('email'); setErro(''); setCodigo('') }}
+              className="w-full mt-3 text-sm text-grafite-400 hover:text-grafite-200"
+            >
+              ← Voltar
             </button>
           </form>
         )}

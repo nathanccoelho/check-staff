@@ -12,6 +12,7 @@ import EsqueciSenha from './pages/EsqueciSenha'
 import Eventos from './pages/Eventos'
 import MeusEventos from './pages/MeusEventos'
 import Admin from './pages/Admin'
+import Perfil from './pages/Perfil'
 import Credenciamento from './pages/Credenciamento'
 import Facial from './pages/Facial'
 import SuperAdminLogin from './pages/SuperAdminLogin'
@@ -120,6 +121,16 @@ function App() {
               <OrgProviders>
                 <RotaProtegida>
                   <AreaLogada><MeusEventos /></AreaLogada>
+                </RotaProtegida>
+              </OrgProviders>
+            }
+          />
+          <Route
+            path="/:orgSlug/perfil"
+            element={
+              <OrgProviders>
+                <RotaProtegida>
+                  <AreaLogada><Perfil /></AreaLogada>
                 </RotaProtegida>
               </OrgProviders>
             }

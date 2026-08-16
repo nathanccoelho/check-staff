@@ -34,6 +34,7 @@ export default function Layout({ children }) {
           <nav className="flex items-center gap-2 flex-wrap">
             <NavLink to={`/${orgSlug}`} end className={linkClasse}>Eventos</NavLink>
             <NavLink to={`/${orgSlug}/meus-eventos`} className={linkClasse}>Meus eventos</NavLink>
+            <NavLink to={`/${orgSlug}/perfil`} className={linkClasse}>Perfil</NavLink>
             {isAdmin && <NavLink to={`/${orgSlug}/admin`} className={linkClasse}>Admin</NavLink>}
             <button
               onClick={handleSair}
