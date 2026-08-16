@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+/*
+  Direção visual: "cracha de evento" — a estética de backstage pass,
+  sinalização de produção ao vivo e control room. Não o default
+  cream+serif nem o dark+neon genérico: aqui o fundo é grafite quente
+  (não preto puro), com um âmbar de luz de palco como cor de ação e
+  um teal frio só para o estado "em operação" (ao vivo).
+
+  Tipografia: Barlow Condensed para títulos (referência a placas de
+  produção e crachas impressos, tudo condensado e em caixa alta),
+  Inter para texto corrido, JetBrains Mono para dados tabulares
+  (CPF, horários, número de pulseira) — como se fossem campos de um cracha.
+*/
+
+@theme {
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-grafite-950: #16171c;
+  --color-grafite-900: #1d1f26;
+  --color-grafite-800: #2a2d38;
+  --color-grafite-700: #3a3e4d;
+  --color-grafite-600: #565b6e;
+  --color-grafite-400: #8b90a3;
+  --color-grafite-200: #d4d6de;
+  --color-grafite-100: #eceef2;
+
+  --color-ambar-500: #f0a828;
+  --color-ambar-600: #d68e12;
+  --color-ambar-400: #f7c15e;
+
+  --color-teal-500: #1fa2a0;
+  --color-teal-400: #4bc4c1;
+
+  --color-vermelho-500: #e0503a;
+
+  --radius-cracha: 0.5rem;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-body);
+    background: var(--color-grafite-950);
+    color: var(--color-grafite-100);
+  }
+
+  h1, h2, h3, h4, .display {
+    font-family: var(--font-display);
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+  }
+
+  .font-tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ambar-500);
+    outline-offset: 2px;
+  }
+
+  /* O Tailwind reseta o cursor dos botões para "default" (como app nativo).
+     Aqui usamos web comum: todo botão clicável mostra a mãozinha. */
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  /* O Chrome pinta campos com login salvo num azul claro próprio,
+     ignorando nosso fundo escuro — isso fazia o ícone do olho (claro)
+     ficar invisível contra esse fundo claro. Forçamos o tema escuro
+     de volta no autofill. */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  input:-webkit-autofill:active {
+    -webkit-box-shadow: 0 0 0 1000px var(--color-grafite-800) inset !important;
+    -webkit-text-fill-color: var(--color-grafite-100) !important;
+    caret-color: var(--color-grafite-100);
+    transition: background-color 99999s ease-in-out 0s;
+  }
+}
