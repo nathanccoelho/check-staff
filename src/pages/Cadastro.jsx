@@ -5,35 +5,43 @@ import { useAuth } from '../context/AuthContext'
 import { useOrganizacao } from '../context/OrganizacaoContext'
 import { useColaborador } from '../context/ColaboradorContext'
 import CapturaFacial3Poses from '../components/CapturaFacial3Poses'
-const SENHA_PADRAO = 'varanda123'
+import CampoSenha from '../components/CampoSenha'
 
 export default function Cadastro() {
   const { orgSlug } = useParams()
   const navigate = useNavigate()
-  const { usuario, cadastrarLogin } = useAuth()
+  const { usuario, cadastrarLogin, verificarCodigo } = useAuth()
   const { organizacao, carregando: carregandoOrg, naoEncontrada } = useOrganizacao()
   const { recarregar } = useColaborador()
 
   // Se já existe uma sessão ativa (a pessoa já é colaboradora em outra
-  // organização e está usando o mesmo login), pulamos a criação de login
-  // e só criamos o perfil de colaborador nesta organização.
+  // organização e está usando o mesmo login), pulamos login/código e só
+  // criamos o perfil de colaborador nesta organização.
   const jaTemSessao = !!usuario
 
-  const [etapa, setEtapa] = useState('dados') // 'dados' | 'facial' | 'concluido'
+  const [etapa, setEtapa] = useState('dados') // 'dados' | 'codigo' | 'facial' | 'concluido'
   const [nome, setNome] = useState('')
   const [cpf, setCpf] = useState('')
   const [email, setEmail] = useState('')
+  const [senha, setSenha] = useState('')
+  const [confirmarSenha, setConfirmarSenha] = useState('')
+  const [codigo, setCodigo] = useState('')
+  const [authUserId, setAuthUserId] = useState(usuario?.id || null)
   const [erro, setErro] = useState('')
   const [enviando, setEnviando] = useState(false)
 
   function validarDados() {
     if (!nome.trim()) return 'Preencha o nome completo.'
     if (cpf.replace(/\D/g, '').length !== 11) return 'CPF precisa ter 11 números.'
-    if (!jaTemSessao && !email.trim()) return 'Preencha um e-mail — ele será usado para login.'
+    if (!jaTemSessao) {
+      if (!email.trim()) return 'Preencha um e-mail.'
+      if (senha.length < 6) return 'A senha precisa ter pelo menos 6 caracteres.'
+      if (senha !== confirmarSenha) return 'As senhas não coincidem.'
+    }
     return null
   }
 
-  function irParaFacial(e) {
+  async function handleContinuarDados(e) {
     e.preventDefault()
     const erroValidacao = validarDados()
     if (erroValidacao) {
@@ -41,6 +49,44 @@ export default function Cadastro() {
       return
     }
     setErro('')
+
+    if (jaTemSessao) {
+      setEtapa('facial')
+      return
+    }
+
+    setEnviando(true)
+    const { error } = await cadastrarLogin(email, senha)
+    setEnviando(false)
+
+    if (error) {
+      const jaExiste = /already registered|already exists/i.test(error.message)
+      setErro(
+        jaExiste
+          ? 'Este e-mail já tem login em outra organização. Faça login primeiro e depois cadastre-se aqui.'
+          : 'Erro ao criar login: ' + error.message
+      )
+      return
+    }
+
+    setEtapa('codigo')
+  }
+
+  async function handleConfirmarCodigo(e) {
+    e.preventDefault()
+    setErro('')
+    setEnviando(true)
+
+    const { data, error } = await verificarCodigo(email, codigo.trim(), 'signup')
+
+    setEnviando(false)
+
+    if (error) {
+      setErro('Código incorreto ou expirado. Confira seu e-mail e tente de novo.')
+      return
+    }
+
+    setAuthUserId(data.session.user.id)
     setEtapa('facial')
   }
 
@@ -49,26 +95,6 @@ export default function Cadastro() {
     setErro('')
 
     const cpfNormalizado = cpf.replace(/\D/g, '')
-    let authUserId = usuario?.id
-
-    // Só cria login novo se não houver sessão ativa ainda
-    if (!authUserId) {
-      const { data: authData, error: authError } = await cadastrarLogin(email, SENHA_PADRAO)
-
-      if (authError) {
-        const jaExiste = /already registered|already exists/i.test(authError.message)
-        setErro(
-          jaExiste
-            ? 'Este e-mail já tem login em outra organização. Faça login primeiro e depois cadastre-se aqui.'
-            : 'Erro ao criar login: ' + authError.message
-        )
-        setEnviando(false)
-        setEtapa('dados')
-        return
-      }
-
-      authUserId = authData.user.id
-    }
 
     const { error: colabError } = await supabase.from('colaboradores').insert({
       organizacao_id: organizacao.id,
@@ -89,7 +115,7 @@ export default function Cadastro() {
 
     await recarregar()
     setEtapa('concluido')
-    setTimeout(() => navigate(`/${orgSlug}`), jaTemSessao ? 800 : 4000)
+    setTimeout(() => navigate(`/${orgSlug}`), 1200)
   }
 
   if (carregandoOrg) return null
@@ -115,7 +141,7 @@ export default function Cadastro() {
         )}
 
         {etapa === 'dados' && (
-          <form onSubmit={irParaFacial}>
+          <form onSubmit={handleContinuarDados}>
             <label className="block text-sm font-semibold text-grafite-200 mb-1">Nome completo</label>
             <input
               value={nome}
@@ -142,12 +168,25 @@ export default function Cadastro() {
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full mb-2 px-4 py-3 rounded-cracha bg-grafite-800 border border-grafite-700 text-grafite-100"
+                  className="w-full mb-4 px-4 py-3 rounded-cracha bg-grafite-800 border border-grafite-700 text-grafite-100"
                   required
                 />
-                <p className="text-xs text-grafite-400 mb-4">
-                  Sua senha padrão de acesso será <span className="font-tabular">{SENHA_PADRAO}</span>.
-                </p>
+
+                <label className="block text-sm font-semibold text-grafite-200 mb-1">Senha</label>
+                <CampoSenha
+                  value={senha}
+                  onChange={(e) => setSenha(e.target.value)}
+                  className="mb-4 px-4 py-3 rounded-cracha bg-grafite-800 border border-grafite-700 text-grafite-100"
+                  required
+                />
+
+                <label className="block text-sm font-semibold text-grafite-200 mb-1">Confirmar senha</label>
+                <CampoSenha
+                  value={confirmarSenha}
+                  onChange={(e) => setConfirmarSenha(e.target.value)}
+                  className="mb-4 px-4 py-3 rounded-cracha bg-grafite-800 border border-grafite-700 text-grafite-100"
+                  required
+                />
               </>
             )}
 
@@ -155,9 +194,40 @@ export default function Cadastro() {
 
             <button
               type="submit"
-              className="w-full py-3 rounded-cracha bg-ambar-500 text-grafite-950 font-bold"
+              disabled={enviando}
+              className="w-full py-3 rounded-cracha bg-ambar-500 text-grafite-950 font-bold disabled:opacity-50"
             >
-              Continuar para cadastro facial
+              {enviando ? 'Enviando...' : jaTemSessao ? 'Continuar para cadastro facial' : 'Continuar'}
+            </button>
+          </form>
+        )}
+
+        {etapa === 'codigo' && (
+          <form onSubmit={handleConfirmarCodigo}>
+            <p className="text-grafite-300 text-sm mb-4">
+              Mandamos um código de 6 dígitos para <span className="font-semibold">{email}</span>. Confira sua
+              caixa de entrada (e o spam).
+            </p>
+
+            <label className="block text-sm font-semibold text-grafite-200 mb-1">Código</label>
+            <input
+              value={codigo}
+              onChange={(e) => setCodigo(e.target.value)}
+              className="w-full mb-4 px-4 py-3 rounded-cracha bg-grafite-800 border border-grafite-700 text-grafite-100 font-tabular text-center text-xl tracking-[0.3em]"
+              placeholder="000000"
+              maxLength={6}
+              inputMode="numeric"
+              required
+            />
+
+            {erro && <p className="text-vermelho-500 text-sm mb-4">{erro}</p>}
+
+            <button
+              type="submit"
+              disabled={enviando}
+              className="w-full py-3 rounded-cracha bg-ambar-500 text-grafite-950 font-bold disabled:opacity-50"
+            >
+              {enviando ? 'Confirmando...' : 'Confirmar código'}
             </button>
           </form>
         )}
@@ -176,11 +246,7 @@ export default function Cadastro() {
         {etapa === 'concluido' && (
           <div className="text-center">
             <p className="text-teal-400 font-semibold mb-2">Cadastro realizado com sucesso!</p>
-            {!jaTemSessao && (
-              <p className="text-grafite-300 text-sm">
-                Sua senha padrão é <span className="font-tabular">{SENHA_PADRAO}</span>. Redirecionando...
-              </p>
-            )}
+            <p className="text-grafite-300 text-sm">Redirecionando...</p>
           </div>
         )}
 

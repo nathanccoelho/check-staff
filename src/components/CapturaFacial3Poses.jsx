@@ -15,18 +15,56 @@ function detectarPose(deteccao) {
   const box = deteccao.detection.box
   const nariz = deteccao.landmarks.getNose()
   const pontaNariz = nariz[Math.floor(nariz.length / 2)]
-
   const centroX = box.x + box.width / 2
-  const desvio = (pontaNariz.x - centroX) / box.width // negativo = virou p/ direita da câmera
+  const desvio = (pontaNariz.x - centroX) / box.width
 
   if (desvio < -0.06) return 'direita'
   if (desvio > 0.06) return 'esquerda'
   return 'frente'
 }
 
+function calcularAberturaOlho(pontosOlho) {
+  const v1 = Math.abs(pontosOlho[1].y - pontosOlho[5].y)
+  const v2 = Math.abs(pontosOlho[2].y - pontosOlho[4].y)
+  const h = Math.abs(pontosOlho[0].x - pontosOlho[3].x)
+  return (v1 + v2) / (2 * h)
+}
+
+function olhosAbertos(landmarks) {
+  const esquerdo = calcularAberturaOlho(landmarks.getLeftEye())
+  const direito = calcularAberturaOlho(landmarks.getRightEye())
+  return esquerdo > 0.18 && direito > 0.18
+}
+
+function calcularBrilho(video) {
+  const canvas = document.createElement('canvas')
+  canvas.width = video.videoWidth
+  canvas.height = video.videoHeight
+  const ctx = canvas.getContext('2d')
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+  const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+
+  let soma = 0
+  for (let i = 0; i < data.length; i += 4) {
+    soma += (data[i] + data[i + 1] + data[i + 2]) / 3
+  }
+  return soma / (data.length / 4)
+}
+
+function capturarFrame(video) {
+  const canvas = document.createElement('canvas')
+  canvas.width = video.videoWidth
+  canvas.height = video.videoHeight
+  const ctx = canvas.getContext('2d')
+  ctx.translate(canvas.width, 0)
+  ctx.scale(-1, 1)
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+  return canvas.toDataURL('image/jpeg', 0.85)
+}
+
 /**
  * onConcluir(descriptor, fotoFrenteBase64) é chamado quando as 3 poses
- * forem capturadas com sucesso. O descriptor salvo é sempre o da pose
+ * forem capturadas e confirmadas. O descriptor salvo é sempre o da pose
  * frontal (mesma regra do ClockinApp: a foto de perfil vem da frontal).
  */
 export default function CapturaFacial3Poses({ onConcluir, onCancelar }) {
@@ -36,6 +74,9 @@ export default function CapturaFacial3Poses({ onConcluir, onCancelar }) {
   const { prontos, erro: erroModelos, carregar } = useFaceModels()
 
   const [passoAtual, setPassoAtual] = useState(0)
+  const [fase, setFase] = useState('camera') // 'camera' | 'preview'
+  const [fotoPendente, setFotoPendente] = useState(null)
+  const [descriptorPendente, setDescriptorPendente] = useState(null)
   const [mensagem, setMensagem] = useState('Carregando reconhecimento facial...')
   const [processando, setProcessando] = useState(false)
 
@@ -74,15 +115,48 @@ export default function CapturaFacial3Poses({ onConcluir, onCancelar }) {
     setProcessando(true)
 
     const poseEsperada = POSES[passoAtual]
+    const video = videoRef.current
 
     try {
       const deteccao = await faceapi
-        .detectSingleFace(videoRef.current, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }))
+        .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }))
         .withFaceLandmarks()
         .withFaceDescriptor()
 
       if (!deteccao) {
         setMensagem('Nenhum rosto detectado. Melhore a iluminação e tente de novo.')
+        return
+      }
+
+      if (!olhosAbertos(deteccao.landmarks)) {
+        setMensagem('Abra bem os olhos e tente de novo.')
+        return
+      }
+
+      const box = deteccao.detection.box
+      const larguraVideo = video.videoWidth
+      const alturaVideo = video.videoHeight
+
+      if (box.width < larguraVideo * 0.2) {
+        setMensagem('Aproxime o rosto da câmera.')
+        return
+      }
+
+      const centroX = box.x + box.width / 2
+      const centroY = box.y + box.height / 2
+
+      if (
+        centroX < larguraVideo * 0.3 ||
+        centroX > larguraVideo * 0.7 ||
+        centroY < alturaVideo * 0.3 ||
+        centroY > alturaVideo * 0.7
+      ) {
+        setMensagem('Centralize o rosto na tela.')
+        return
+      }
+
+      if (calcularBrilho(video) < 60) {
+        setMensagem('Ambiente escuro. Melhore a iluminação.')
         return
       }
 
@@ -93,36 +167,44 @@ export default function CapturaFacial3Poses({ onConcluir, onCancelar }) {
         return
       }
 
-      capturasRef.current[poseEsperada.chave] = {
-        descriptor: Array.from(deteccao.descriptor),
-        foto: poseEsperada.chave === 'frente' ? capturarFrame() : null,
-      }
-
-      const proximoPasso = passoAtual + 1
-
-      if (proximoPasso >= POSES.length) {
-        pararCamera()
-        onConcluir(capturasRef.current.frente.descriptor, capturasRef.current.frente.foto)
-        return
-      }
-
-      setPassoAtual(proximoPasso)
-      setMensagem(POSES[proximoPasso].label)
+      // Passou em todas as validações: mostra prévia antes de confirmar
+      setDescriptorPendente(Array.from(deteccao.descriptor))
+      setFotoPendente(capturarFrame(video))
+      setFase('preview')
     } finally {
       setProcessando(false)
     }
   }
 
-  function capturarFrame() {
-    const video = videoRef.current
-    const canvas = document.createElement('canvas')
-    canvas.width = video.videoWidth
-    canvas.height = video.videoHeight
-    const ctx = canvas.getContext('2d')
-    ctx.translate(canvas.width, 0)
-    ctx.scale(-1, 1)
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-    return canvas.toDataURL('image/jpeg', 0.85)
+  function repetirCaptura() {
+    setFotoPendente(null)
+    setDescriptorPendente(null)
+    setFase('camera')
+    setMensagem(POSES[passoAtual].label)
+  }
+
+  function confirmarCaptura() {
+    const poseAtual = POSES[passoAtual]
+
+    capturasRef.current[poseAtual.chave] = {
+      descriptor: descriptorPendente,
+      foto: poseAtual.chave === 'frente' ? fotoPendente : null,
+    }
+
+    const proximoPasso = passoAtual + 1
+
+    setFotoPendente(null)
+    setDescriptorPendente(null)
+
+    if (proximoPasso >= POSES.length) {
+      pararCamera()
+      onConcluir(capturasRef.current.frente.descriptor, capturasRef.current.frente.foto)
+      return
+    }
+
+    setPassoAtual(proximoPasso)
+    setFase('camera')
+    setMensagem(POSES[proximoPasso].label)
   }
 
   if (erroModelos) {
@@ -131,16 +213,22 @@ export default function CapturaFacial3Poses({ onConcluir, onCancelar }) {
 
   return (
     <div className="flex flex-col items-center gap-4">
-      <div className="relative w-full max-w-xs rounded-cracha overflow-hidden bg-grafite-900 border border-grafite-700">
-        <video
-          ref={videoRef}
-          autoPlay
-          muted
-          playsInline
-          className="w-full block"
-          style={{ transform: 'scaleX(-1)' }}
-        />
-        <div className="absolute inset-0 pointer-events-none border-4 border-ambar-500/60 m-8 rounded-full" />
+      <div className="relative w-full max-w-xs aspect-[3/4] rounded-cracha overflow-hidden bg-grafite-900 border border-grafite-700">
+        {fase === 'camera' ? (
+          <>
+            <video
+              ref={videoRef}
+              autoPlay
+              muted
+              playsInline
+              className="w-full h-full object-cover"
+              style={{ transform: 'scaleX(-1)' }}
+            />
+            <div className="absolute inset-0 pointer-events-none border-4 border-ambar-500/60 m-8 rounded-full" />
+          </>
+        ) : (
+          <img src={fotoPendente} alt="Prévia da captura" className="w-full h-full object-cover" />
+        )}
       </div>
 
       <div className="flex gap-2">
@@ -154,23 +242,52 @@ export default function CapturaFacial3Poses({ onConcluir, onCancelar }) {
         ))}
       </div>
 
-      <p className="text-center font-semibold text-grafite-100">{mensagem}</p>
+      {fase === 'camera' ? (
+        <>
+          <p className="text-center font-semibold text-grafite-100 min-h-[3em] flex items-center">{mensagem}</p>
 
-      <div className="flex gap-3 w-full max-w-xs">
-        <button
-          onClick={onCancelar}
-          className="flex-1 py-3 rounded-cracha bg-grafite-800 text-grafite-200 font-semibold"
-        >
-          Cancelar
-        </button>
-        <button
-          onClick={capturarPoseAtual}
-          disabled={!prontos || processando}
-          className="flex-1 py-3 rounded-cracha bg-ambar-500 text-grafite-950 font-bold disabled:opacity-50"
-        >
-          {processando ? 'Analisando...' : 'Capturar'}
-        </button>
-      </div>
+          <div className="flex gap-3 w-full max-w-xs">
+            <button
+              type="button"
+              onClick={onCancelar}
+              className="flex-1 py-3 rounded-cracha bg-grafite-800 text-grafite-200 font-semibold"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={capturarPoseAtual}
+              disabled={!prontos || processando}
+              className="flex-1 py-3 rounded-cracha bg-ambar-500 text-grafite-950 font-bold disabled:opacity-50"
+            >
+              {processando ? 'Analisando...' : 'Capturar'}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="text-center font-semibold text-teal-400 min-h-[3em] flex items-center">
+            Confira a foto — está boa?
+          </p>
+
+          <div className="flex gap-3 w-full max-w-xs">
+            <button
+              type="button"
+              onClick={repetirCaptura}
+              className="flex-1 py-3 rounded-cracha bg-grafite-800 text-grafite-200 font-semibold"
+            >
+              Repetir
+            </button>
+            <button
+              type="button"
+              onClick={confirmarCaptura}
+              className="flex-1 py-3 rounded-cracha bg-ambar-500 text-grafite-950 font-bold"
+            >
+              Usar esta foto
+            </button>
+          </div>
+        </>
+      )}
     </div>
   )
 }
