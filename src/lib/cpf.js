@@ -1,4 +1,16 @@
 /**
+ * Formata progressivamente enquanto a pessoa digita: 000.000.000-00
+ */
+export function formatarCPF(valor) {
+  const digitos = String(valor || '').replace(/\D/g, '').slice(0, 11)
+
+  if (digitos.length > 9) return digitos.replace(/(\d{3})(\d{3})(\d{3})(\d{1,2})/, '$1.$2.$3-$4')
+  if (digitos.length > 6) return digitos.replace(/(\d{3})(\d{3})(\d{1,3})/, '$1.$2.$3')
+  if (digitos.length > 3) return digitos.replace(/(\d{3})(\d{1,3})/, '$1.$2')
+  return digitos
+}
+
+/**
  * Valida CPF de verdade (dígitos verificadores), não só a quantidade
  * de números. Rejeita também sequências óbvias tipo "00000000000".
  */

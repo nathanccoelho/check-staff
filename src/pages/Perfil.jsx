@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useColaborador } from '../context/ColaboradorContext'
 import { supabase } from '../lib/supabase'
+import { enviarCodigo, trocarEmail } from '../lib/verificacao'
 
 export default function Perfil() {
-  const { usuario, atualizarEmail, verificarCodigo } = useAuth()
+  const { usuario } = useAuth()
   const { colaborador, recarregar } = useColaborador()
 
   const [etapa, setEtapa] = useState('exibir') // 'exibir' | 'novoEmail' | 'codigo' | 'concluido'
@@ -23,11 +24,11 @@ export default function Perfil() {
     }
 
     setEnviando(true)
-    const { error } = await atualizarEmail(novoEmail.trim())
+    const { data, error } = await enviarCodigo(novoEmail.trim(), 'troca_email')
     setEnviando(false)
 
-    if (error) {
-      setErro('Erro ao iniciar troca de e-mail: ' + error.message)
+    if (error || data?.error) {
+      setErro('Erro ao enviar código: ' + (data?.error || error.message))
       return
     }
 
@@ -39,28 +40,20 @@ export default function Perfil() {
     setErro('')
     setEnviando(true)
 
-    const { error } = await verificarCodigo(novoEmail.trim(), codigo.trim(), 'email_change')
+    const { data, error } = await trocarEmail(novoEmail.trim(), codigo.trim())
 
-    if (error) {
+    if (error || data?.error) {
       setEnviando(false)
-      setErro('Código incorreto ou expirado. Confira o e-mail novo e tente de novo.')
+      setErro(data?.error || 'Código incorreto ou expirado.')
       return
     }
 
-    // Mantém a tabela colaboradores sincronizada com o e-mail do Auth
-    const { error: erroColab } = await supabase
-      .from('colaboradores')
-      .update({ email: novoEmail.trim() })
-      .eq('id', colaborador.id)
+    // O e-mail foi trocado no servidor — atualiza a sessão local
+    // pra refletir o novo e-mail sem precisar deslogar/logar de novo.
+    await supabase.auth.refreshSession()
+    await recarregar()
 
     setEnviando(false)
-
-    if (erroColab) {
-      setErro('E-mail trocado no login, mas houve erro ao atualizar seu perfil: ' + erroColab.message)
-      return
-    }
-
-    await recarregar()
     setEtapa('concluido')
   }
 
@@ -129,15 +122,15 @@ export default function Perfil() {
           {etapa === 'codigo' && (
             <form onSubmit={handleConfirmarCodigo} className="mt-2">
               <p className="text-grafite-300 text-sm mb-3">
-                Mandamos um código de 6 dígitos para <span className="font-semibold">{novoEmail}</span>.
+                Mandamos um código de confirmação para <span className="font-semibold">{novoEmail}</span>.
               </p>
 
               <input
                 value={codigo}
                 onChange={(e) => setCodigo(e.target.value)}
-                className="w-full mb-3 px-4 py-3 rounded-cracha bg-grafite-800 border border-grafite-700 text-grafite-100 font-tabular text-center text-xl tracking-[0.3em]"
+                className="w-full mb-3 px-4 py-3 rounded-cracha bg-grafite-800 border border-grafite-700 text-grafite-100 font-tabular text-center text-xl tracking-[0.2em]"
                 placeholder="000000"
-                maxLength={12}
+                maxLength={8}
                 inputMode="numeric"
                 required
               />

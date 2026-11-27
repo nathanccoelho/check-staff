@@ -1,13 +1,12 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
 import { useOrganizacao } from '../context/OrganizacaoContext'
 import CampoSenha from '../components/CampoSenha'
+import { enviarCodigo, redefinirSenha } from '../lib/verificacao'
 
 export default function EsqueciSenha() {
   const { orgSlug } = useParams()
   const navigate = useNavigate()
-  const { enviarCodigoRecuperacao, verificarCodigo, atualizarSenha } = useAuth()
   const { organizacao, carregando, naoEncontrada } = useOrganizacao()
 
   const [etapa, setEtapa] = useState('email') // 'email' | 'codigo' | 'concluido'
@@ -23,12 +22,12 @@ export default function EsqueciSenha() {
     setErro('')
     setEnviando(true)
 
-    const { error } = await enviarCodigoRecuperacao(email)
+    const { data, error } = await enviarCodigo(email, 'recuperacao')
 
     setEnviando(false)
 
-    if (error) {
-      setErro('Erro ao enviar código: ' + error.message)
+    if (error || data?.error) {
+      setErro('Erro ao enviar código: ' + (data?.error || error.message))
       return
     }
 
@@ -50,20 +49,12 @@ export default function EsqueciSenha() {
 
     setEnviando(true)
 
-    const { error: erroCodigo } = await verificarCodigo(email, codigo.trim(), 'recovery')
-
-    if (erroCodigo) {
-      setEnviando(false)
-      setErro('Código incorreto ou expirado. Confira seu e-mail e tente de novo.')
-      return
-    }
-
-    const { error: erroSenha } = await atualizarSenha(novaSenha)
+    const { data, error } = await redefinirSenha(email, codigo.trim(), novaSenha)
 
     setEnviando(false)
 
-    if (erroSenha) {
-      setErro('Erro ao definir nova senha: ' + erroSenha.message)
+    if (error || data?.error) {
+      setErro(data?.error || 'Código incorreto ou expirado. Confira seu e-mail e tente de novo.')
       return
     }
 
@@ -121,8 +112,8 @@ export default function EsqueciSenha() {
               value={codigo}
               onChange={(e) => setCodigo(e.target.value)}
               className="w-full mb-4 px-4 py-3 rounded-cracha bg-grafite-800 border border-grafite-700 text-grafite-100 font-tabular text-center text-xl tracking-[0.2em]"
-              placeholder="00000000"
-              maxLength={12}
+              placeholder="000000"
+              maxLength={8}
               inputMode="numeric"
               required
             />

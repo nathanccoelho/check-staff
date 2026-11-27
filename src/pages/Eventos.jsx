@@ -14,6 +14,7 @@ export default function Eventos() {
   const [empresaId, setEmpresaId] = useState('')
   const [funcaoId, setFuncaoId] = useState('')
   const [mensagem, setMensagem] = useState(null)
+  const [confirmando, setConfirmando] = useState(false)
 
   useEffect(() => {
     if (!organizacao) return
@@ -55,7 +56,19 @@ export default function Eventos() {
 
   async function confirmarInscricao(e) {
     e.preventDefault()
-    if (!empresaId || !funcaoId || !colaborador) return
+    setMensagem(null)
+
+    if (!colaborador) {
+      setMensagem({
+        tipo: 'erro',
+        texto: 'Você precisa ter um cadastro de colaborador nesta organização pra se inscrever em eventos.',
+      })
+      return
+    }
+
+    if (!empresaId || !funcaoId) return
+
+    setConfirmando(true)
 
     const { error } = await supabase.from('inscricoes').insert({
       evento_id: eventoSelecionado.id,
@@ -64,6 +77,8 @@ export default function Eventos() {
       funcao_id: funcaoId,
       tipo: 'normal',
     })
+
+    setConfirmando(false)
 
     if (error) {
       if (error.code === '23505') {
@@ -161,9 +176,10 @@ export default function Eventos() {
               </button>
               <button
                 type="submit"
-                className="flex-1 py-3 rounded-cracha bg-ambar-500 text-grafite-950 font-bold"
+                disabled={confirmando}
+                className="flex-1 py-3 rounded-cracha bg-ambar-500 text-grafite-950 font-bold disabled:opacity-50"
               >
-                Confirmar
+                {confirmando ? 'Confirmando...' : 'Confirmar'}
               </button>
             </div>
           </form>

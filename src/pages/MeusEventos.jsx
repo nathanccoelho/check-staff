@@ -15,6 +15,7 @@ export default function MeusEventos() {
 
   useEffect(() => {
     if (colaborador) carregar()
+    else setCarregando(false)
   }, [colaborador])
 
   async function carregar() {

@@ -25,7 +25,7 @@ export function OrganizacaoProvider({ children }) {
 
       if (!ativo) return
 
-      if (error || !data) {
+      if (error || !data || !data.ativa) {
         setNaoEncontrada(true)
         setOrganizacao(null)
       } else {

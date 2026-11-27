@@ -155,6 +155,16 @@ function App() {
               </OrgProviders>
             }
           />
+          <Route
+            path="/:orgSlug/admin/facial/:eventoId"
+            element={
+              <OrgProviders>
+                <RotaProtegida apenasAdmin>
+                  <AreaLogada><Facial /></AreaLogada>
+                </RotaProtegida>
+              </OrgProviders>
+            }
+          />
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
